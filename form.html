@@ -4,7 +4,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <base target="_top">
   <style>
-    body { margin: 0; font-family: "Poppins", sans-serif; background: linear-gradient(135deg, #a8edea, #fed6e3); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 15px; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Poppins", sans-serif; background: linear-gradient(135deg, #a8edea, #fed6e3); display: flex; justify-content: center; align-items: center; min-height: 100vh; min-height: 100dvh; padding: 15px; }
     .card { width: 100%; max-width: 420px; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); padding: 20px; border-radius: 18px; box-shadow: 0 8px 25px rgba(0,0,0,0.15); animation: fadeIn 0.4s ease; }
     h2 { text-align: center; color: #2e7d32; margin-bottom: 15px; }
     h3 { color: #2e7d32; margin: 18px 0 8px; font-size: 16px; border-bottom: 1px solid #c8e6c9; padding-bottom: 4px; }
@@ -34,6 +35,11 @@
     .spinner { border: 6px solid #ddd; border-top: 6px solid #43a047; border-radius: 50%; width: 60px; height: 60px; animation: spin 1s linear infinite; }
     @keyframes spin { 100% { transform: rotate(360deg); } }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    @media (max-width: 600px) {
+      body { display: block; padding: 10px; }
+      .card { max-width: none; padding: 16px; margin: 0 auto; }
+      input, select { font-size: 16px; }
+    }
   </style>
 </head>
 <body>
@@ -239,7 +245,21 @@ form.addEventListener("submit", e => {
     return;
   }
 
-  // If they submit with no books, `books` is just an empty array `[]`. The Google Script handles this.
+  // Do not allow an empty order to be submitted.
+  if (books.length === 0) {
+    alert("Please add at least one book before submitting.");
+    return;
+  }
+
+  // Cash and Online are individually optional, but do not allow both to be
+  // left empty by mistake when a book has been selected.
+  const cashEntered = String(data.cashAmount || "").trim() !== "";
+  const onlineEntered = String(data.onlineAmount || "").trim() !== "";
+  if (!cashEntered && !onlineEntered) {
+    alert("Please enter a Cash or Online amount before submitting.");
+    return;
+  }
+
   data.books = books;
 
   data.cashAmount = Number(data.cashAmount) || 0;
