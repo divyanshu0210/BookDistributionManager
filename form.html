@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base target="_top">
+  <style>
+    body { margin: 0; font-family: "Poppins", sans-serif; background: linear-gradient(135deg, #a8edea, #fed6e3); display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 15px; }
+    .card { width: 100%; max-width: 420px; background: rgba(255,255,255,0.95); backdrop-filter: blur(10px); padding: 20px; border-radius: 18px; box-shadow: 0 8px 25px rgba(0,0,0,0.15); animation: fadeIn 0.4s ease; }
+    h2 { text-align: center; color: #2e7d32; margin-bottom: 15px; }
+    h3 { color: #2e7d32; margin: 18px 0 8px; font-size: 16px; border-bottom: 1px solid #c8e6c9; padding-bottom: 4px; }
+    label { font-weight: 600; margin-bottom: 6px; display: block; }
+    input, select { width: 100%; box-sizing: border-box; padding: 14px; margin-bottom: 16px; border-radius: 10px; border: 1px solid #ccc; font-size: 15px; }
+    input:focus, select:focus { border-color: #2e7d32; box-shadow: 0 0 5px rgba(46,125,50,0.3); outline: none; }
+    .mobile-row { display: flex; gap: 10px; align-items: center; }
+    .mobile-row input { flex: 1; margin-bottom: 0; }
+    .call-toggle { display: flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; margin-bottom: 16px; }
+    
+    .book-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .book-row select { flex: 2; margin-bottom: 0; }
+    .book-row input { flex: 1; margin-bottom: 0; }
+    .book-row .remove-book { background: #e53935; color: white; border: none; border-radius: 8px; width: 36px; height: 40px; font-size: 18px; cursor: pointer; flex: 0 0 auto; }
+    .add-book-btn { width: auto; padding: 10px 14px; background: #e8f5e9; color: #2e7d32; border: 1px dashed #2e7d32; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; margin-bottom: 16px; }
+
+    /* Hidden Laxmi Section */
+    #laxmiSection { display: none; }
+    .payment-row { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+    .payment-row input[type="number"] { flex: 1; margin-bottom: 0; }
+    .payment-label { font-weight: 600; color: #2e7d32; font-size: 14px; width: 60px; }
+
+    button[type="submit"] { width: 100%; padding: 14px; background: linear-gradient(90deg, #43a047, #2e7d32); color: white; font-weight: 600; border: none; border-radius: 10px; font-size: 16px; cursor: pointer; }
+    #loaderOverlay { display: none; position: fixed; inset: 0; background: rgba(255,255,255,0.9); z-index: 9999; justify-content: center; align-items: center; flex-direction: column; }
+    .spinner { border: 6px solid #ddd; border-top: 6px solid #43a047; border-radius: 50%; width: 60px; height: 60px; animation: spin 1s linear infinite; }
+    @keyframes spin { 100% { transform: rotate(360deg); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h2>Bhagavad Gita Sessions</h2>
+
+  <form id="entryForm">
+    <label>Devotee</label>
+    <input type="email" name="email" id="manualEmail" required>
+
+    <label>Address</label>
+    <input type="text" name="address" id="address" required>
+
+    <label>Name</label>
+    <input type="text" name="name" required>
+
+    <label>Mobile Number</label>
+    <div class="mobile-row">
+      <input type="text" name="mobile" id="mobile" placeholder="9876543210 or 9876543210,9123456789" required>
+      <label class="call-toggle" style="margin-bottom:0;"> <input type="checkbox" id="callToggle"> 📞 </label>
+    </div>
+
+    <h3>Books</h3>
+    <div id="booksContainer">
+      <!-- Dynamic rows will be generated here -->
+    </div>
+    <button type="button" class="add-book-btn" id="addBookBtn">+ Add a book</button>
+
+    <!-- HIDDEN LAXMI SECTION -->
+    <div id="laxmiSection">
+      <h3>Laxmi Received</h3>
+      <div class="payment-row">
+        <div class="payment-label">Cash:</div>
+        <input type="number" name="cashAmount" id="cashAmount" min="0" step="0.01" placeholder="Enter Cash Amount">
+      </div>
+      <div class="payment-row">
+        <div class="payment-label">Online:</div>
+        <input type="number" name="onlineAmount" id="onlineAmount" min="0" step="0.01" placeholder="Enter Online Amount">
+      </div>
+    </div>
+
+    <button type="submit" id="submitBtn" disabled>Loading Books...</button>
+  </form>
+</div>
+
+<div id="loaderOverlay">
+  <div class="spinner"></div>
+  <div style="margin-top:10px;">Submitting...</div>
+</div>
+
+<script>
+let availableBooks = []; 
+
+const form = document.getElementById("entryForm");
+const addressField = document.getElementById("address");
+const emailField = document.getElementById("manualEmail");
+const callToggle = document.getElementById("callToggle");
+const loader = document.getElementById("loaderOverlay");
+const booksContainer = document.getElementById("booksContainer");
+const addBookBtn = document.getElementById("addBookBtn");
+const submitBtn = document.getElementById("submitBtn");
+const laxmiSection = document.getElementById("laxmiSection");
+
+window.onload = function() {
+  google.script.run
+    .withSuccessHandler(function(books) {
+      availableBooks = books;
+      
+      if (availableBooks.length === 0) {
+        alert("No books found in 'Purchase History' sheet. Please add books first.");
+        submitBtn.innerText = "No Books Available";
+        return;
+      }
+      
+      submitBtn.innerText = "Submit";
+      submitBtn.disabled = false;
+      // We do NOT add a row on load. The form starts empty.
+    })
+    .withFailureHandler(function(err) {
+      alert("Failed to load books: " + err.message);
+    })
+    .getBooks();
+};
+
+function getBookOptionsHTML() {
+  let html = `<option value="" selected disabled>--Select Book--</option>`;
+  availableBooks.forEach(b => {
+    html += `<option value="${b.name}" data-price="${b.price}">${b.name} (₹${b.price})</option>`;
+  });
+  return html;
+}
+
+// Function to check if a book is selected and toggle the Laxmi section
+function toggleLaxmiSection() {
+  let anyBookSelected = false;
+  const bookSelects = form.querySelectorAll(".book-name");
+  
+  for (let i = 0; i < bookSelects.length; i++) {
+    if (bookSelects[i].value !== "") {
+      anyBookSelected = true;
+      break;
+    }
+  }
+  
+  if (anyBookSelected) {
+    laxmiSection.style.display = "block";
+  } else {
+    laxmiSection.style.display = "none";
+  }
+}
+
+function addBookRow() {
+  const row = document.createElement("div");
+  row.className = "book-row";
+  row.innerHTML = `
+    <select name="bookName[]" class="book-name" onchange="toggleLaxmiSection()" required>
+      ${getBookOptionsHTML()}
+    </select>
+    <input type="number" name="bookQty[]" class="book-qty" min="1" value="1" placeholder="Qty" required>
+    <button type="button" class="remove-book">×</button>
+  `;
+  booksContainer.appendChild(row);
+}
+
+addBookBtn.addEventListener("click", addBookRow);
+
+booksContainer.addEventListener("click", e => {
+  if (e.target.classList.contains("remove-book")) {
+    // Now we allow removing ANY row, including the first one
+    e.target.closest(".book-row").remove();
+    toggleLaxmiSection();
+  }
+});
+
+addressField.value = localStorage.getItem("savedAddress") || "";
+emailField.value = localStorage.getItem("savedEmail") || "";
+callToggle.checked = localStorage.getItem("callToggle") === "true";
+
+callToggle.addEventListener("change", () => { localStorage.setItem("callToggle", callToggle.checked); });
+
+function showLoader() { loader.style.display = "flex"; }
+function hideLoader() { loader.style.display = "none"; }
+
+form.addEventListener("submit", e => {
+  e.preventDefault();
+
+  const formData = new FormData(form);
+  const data = Object.fromEntries(formData.entries());
+
+  const numbers = data.mobile.split(",").map(n => n.trim()).filter(Boolean);
+  if (numbers.length === 0 || !numbers.every(n => /^\d{10}$/.test(n))) {
+    alert("❌ Enter one or more valid 10-digit mobile numbers separated by commas.");
+    return;
+  }
+
+  const bookSelects = form.querySelectorAll(".book-name");
+  const bookQtys = form.querySelectorAll(".book-qty");
+  const books = [];
+
+  for (let i = 0; i < bookSelects.length; i++) {
+    const name = bookSelects[i].value;
+    const qty = Number(bookQtys[i].value);
+    
+    if (name && qty > 0) {
+      const selectedOption = bookSelects[i].options[bookSelects[i].selectedIndex];
+      const price = Number(selectedOption.getAttribute("data-price")) || 0;
+      
+      books.push({ 
+        name: name, 
+        qty: qty,
+        totalPrice: price * qty
+      });
+    }
+  }
+  
+  // If there is a visible row but no book selected, warn the user
+  if (bookSelects.length > 0 && books.length !== bookSelects.length) {
+    alert("❌ Please select a book for every row, or click the '×' button to remove the empty row.");
+    return;
+  }
+
+  // If they submit with no books, `books` is just an empty array `[]`. The Google Script handles this.
+  data.books = books;
+
+  data.cashAmount = Number(data.cashAmount) || 0;
+  data.onlineAmount = Number(data.onlineAmount) || 0;
+
+  localStorage.setItem("savedAddress", data.address);
+  localStorage.setItem("savedEmail", data.email);
+
+  showLoader();
+
+  google.script.run
+    .withSuccessHandler(() => {
+      hideLoader();
+      alert("✅ Submitted successfully!");
+      form.reset();
+      booksContainer.innerHTML = ""; // Clear all rows
+      laxmiSection.style.display = "none"; // Hide Laxmi
+      
+      addressField.value = localStorage.getItem("savedAddress") || "";
+      emailField.value = localStorage.getItem("savedEmail") || "";
+      callToggle.checked = localStorage.getItem("callToggle") === "true";
+    })
+    .withFailureHandler(err => {
+      hideLoader();
+      alert("❌ Submission failed: " + err.message);
+    })
+    .submitToSheet(data);
+
+  if (localStorage.getItem("callToggle") === "true") {
+    window.location.href = `tel:${data.mobile}`;
+  }
+});
+</script>
+</body>
+</html>
