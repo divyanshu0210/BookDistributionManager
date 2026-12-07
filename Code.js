@@ -32,6 +32,32 @@ function getBooks() {
   return bookList;
 }
 
+function normalizeCellValue(value) {
+  if (value instanceof Date) return String(value.getTime());
+  return String(value === null || value === undefined ? "" : value).trim();
+}
+
+function submissionKey(row) {
+  // B:F identify one form submission. The extra fields prevent two submissions
+  // made at the same time by the same devotee from sharing checkbox state.
+  return [1, 2, 3, 4, 5].map(index => normalizeCellValue(row[index])).join("|");
+}
+
+function getSubmissionGroups(rows) {
+  const groups = [];
+  let start = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const currentKey = submissionKey(rows[i]);
+    const nextKey = i + 1 < rows.length ? submissionKey(rows[i + 1]) : null;
+    if (i === rows.length - 1 || currentKey !== nextKey) {
+      groups.push({ start: start, end: i });
+      start = i + 1;
+    }
+  }
+  return groups;
+}
+
 function submitToSheet(data) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName("Responses");
@@ -95,36 +121,46 @@ function submitToSheet(data) {
     }
   }
 
-  // ===== REMEMBER CHECKBOXES CORRECTLY & UNMERGE =====
-  const lastRowBeforeWrite = sheet.getLastRow();
-  let checkboxMemory = {}; // Use a dictionary for fast lookup
-  
-  if (lastRowBeforeWrite > 2) {
-    const numRowsOld = lastRowBeforeWrite - 2;
-    
-    // We use getFormulas() to see exactly which cells are actually merged
-    const formulaRange = sheet.getRange(3, 11, numRowsOld, 3).getFormulas();
-    const valueRange = sheet.getRange(3, 11, numRowsOld, 3).getValues();
-    
-    for (let i = 0; i < numRowsOld; i++) {
-      const tsStr = new Date(mainData[i][1]).getTime().toString();
-      const email = String(mainData[i][2]);
-      const key = tsStr + "|" + email;
-      
-      // If the cell is NOT part of a merge (it has its own formula/value), we remember it
-      if (formulaRange[i][0] !== "" || !checkboxMemory[key]) {
-         checkboxMemory[key] = { 
-           cashChecked: valueRange[i][0] === true, 
-           onlineChecked: valueRange[i][2] === true 
-         };
+  // Save checkbox state before unmerging. Values in the lower rows of a merged
+  // block are blank, so carry the shared B:F identity forward while reading.
+  const checkboxMemory = {};
+
+  if (actualLastRow > 2) {
+    const numRowsOld = actualLastRow - 2;
+    const oldData = sheet.getRange(3, 1, numRowsOld, 14).getValues();
+    const previousIdentity = ["", "", "", "", ""];
+
+    oldData.forEach(row => {
+      for (let i = 1; i <= 5; i++) {
+        if (normalizeCellValue(row[i]) !== "") previousIdentity[i - 1] = row[i];
+        else row[i] = previousIdentity[i - 1];
       }
+
+      const key = submissionKey(row);
+      if (key && !Object.prototype.hasOwnProperty.call(checkboxMemory, key)) {
+        checkboxMemory[key] = {
+          cashChecked: row[10] === true,
+          onlineChecked: row[12] === true
+        };
+      }
+    });
+
+    // Use the physical last row only for removing stale oversized merges.
+    // It must not be used to decide how many data rows exist.
+    const physicalLastRow = sheet.getLastRow();
+    if (physicalLastRow > 2) {
+      sheet.getRange(3, 1, physicalLastRow - 2, 14).breakApart();
     }
-    
-    sheet.getRange(3, 1, numRowsOld, 14).breakApart();
+    // Restore shared identity values into every row after unmerging.
+    sheet.getRange(3, 2, numRowsOld, 5).setValues(oldData.map(row => row.slice(1, 6)));
   }
 
   const startRow = actualLastRow + 1;
-  const prevSNo = actualLastRow > 2 ? Number(sheet.getRange(actualLastRow, 1).getValue()) || 0 : 0;
+  let prevSNo = 0;
+  for (let i = 2; i < actualLastRow; i++) {
+    const serial = Number(mainData[i][0]);
+    if (Number.isFinite(serial)) prevSNo = Math.max(prevSNo, serial);
+  }
 
   const values = [];
   const totalFormulas = [];
@@ -139,7 +175,7 @@ function submitToSheet(data) {
     const online = (i === 0) ? (data.onlineAmount || 0) : "";
 
     values.push([
-      prevSNo + 1 + i,
+      prevSNo + 1,
       timestamp,
       data.email,
       data.address,
@@ -172,66 +208,66 @@ function submitToSheet(data) {
   const fullBlock = sheet.getRange(startRow, 1, numRows, 14);
   fullBlock.setHorizontalAlignment("center").setVerticalAlignment("middle");
   
-  const formats = [];
+    const formats = [];
   for (let i = 0; i < numRows; i++) {
-    formats.push(["@", "dd/MM/yyyy", "@", "@", "@", "@", "@", "#,##0", "#,##0.00", "#,##0.00", "@", "#,##0.00", "@", "#,##0.00"]);
+    formats.push(["@", "dd/MM/yyyy", "@", "@", "@", "@", "@", "#,##0", "#,##0.00", "#,##0.00", "General", "#,##0.00", "General", "#,##0.00"]);
   }
   fullBlock.setNumberFormats(formats);
 
   saveContact(data);
 
   // ===== SORT =====
-  const lastRow = sheet.getLastRow();
+  const lastRow = startRow + numRows - 1;
   if (lastRow > 2) {
     sheet.getRange(3, 1, lastRow - 2, 14).sort([
       { column: 2, ascending: true },  
-      { column: 3, ascending: true }   
+      { column: 3, ascending: true },
+      { column: 4, ascending: true },
+      { column: 5, ascending: true },
+      { column: 6, ascending: true }
     ]);
   }
 
   // ===== RESTORE CHECKBOXES & RE-MERGE =====
-  const finalLastRow = sheet.getLastRow();
+  const finalLastRow = startRow + numRows - 1;
   if (finalLastRow > 2) {
     const numRowsFinal = finalLastRow - 2;
     const finalData = sheet.getRange(3, 1, numRowsFinal, 14).getValues();
     
-    // 1. Restore Checkbox Values (Only on the top row of each block)
-    let startBlock = 3;
-    for (let i = 0; i < numRowsFinal; i++) {
-      const isLastRow = (i === numRowsFinal - 1);
-      
-      const currentTimestamp = new Date(finalData[i][1]).getTime();
-      const nextTimestamp = isLastRow ? null : new Date(finalData[i+1][1]).getTime();
-      const currentEmail = finalData[i][2];
-      const nextEmail = isLastRow ? null : finalData[i+1][2];
-      
-      const nextRowDiff = !isLastRow && (currentTimestamp !== nextTimestamp || currentEmail !== nextEmail);
-      
-      if (isLastRow || nextRowDiff) {
-        const endBlock = i + 3; 
-        const blockSize = endBlock - startBlock + 1;
-        
-        // Lookup the saved state for this specific block
-        const blockKey = currentTimestamp.toString() + "|" + currentEmail;
-        const savedState = checkboxMemory[blockKey] || { cashChecked: false, onlineChecked: false };
-        
-        // Write the boolean values ONLY to the top row
-        sheet.getRange(startBlock, 11).setValue(savedState.cashChecked);
-        sheet.getRange(startBlock, 13).setValue(savedState.onlineChecked);
-        
-        // If it's a multi-row block, make sure the rows below are cleared of any "TRUE" text
-        if (blockSize > 1) {
-          sheet.getRange(startBlock + 1, 11, blockSize - 1, 1).clearContent();
-          sheet.getRange(startBlock + 1, 13, blockSize - 1, 1).clearContent();
-        }
-        
-        startBlock = endBlock + 1;
+    const groups = getSubmissionGroups(finalData);
+
+    // S.No. counts submissions, not books. Normalize all rows so every
+    // submission gets one sequential number before merging the S.No. cells.
+    groups.forEach((group, index) => {
+      const blockSize = group.end - group.start + 1;
+      sheet.getRange(group.start + 3, 1, blockSize, 1)
+        .setValues(Array.from({ length: blockSize }, () => [index + 1]));
+    });
+
+    // Apply checkbox validation without relying on the current cell contents.
+    // This keeps Boolean false as an unchecked checkbox rather than plain text.
+    const checkboxRule = SpreadsheetApp.newDataValidation()
+      .requireCheckbox()
+      .build();
+    sheet.getRange(3, 11, numRowsFinal, 1).setDataValidation(checkboxRule);
+    sheet.getRange(3, 13, numRowsFinal, 1).setDataValidation(checkboxRule);
+
+    groups.forEach(group => {
+      const sheetStart = group.start + 3;
+      const blockSize = group.end - group.start + 1;
+      const savedState = checkboxMemory[submissionKey(finalData[group.start])] || {
+        cashChecked: false,
+        onlineChecked: false
+      };
+
+      sheet.getRange(sheetStart, 11).setValue(savedState.cashChecked);
+      sheet.getRange(sheetStart, 13).setValue(savedState.onlineChecked);
+
+      if (blockSize > 1) {
+        sheet.getRange(sheetStart + 1, 11, blockSize - 1, 1).setValue(false);
+        sheet.getRange(sheetStart + 1, 13, blockSize - 1, 1).setValue(false);
       }
-    }
-    
-    // Turn the column into actual checkboxes
-    sheet.getRange(3, 11, numRowsFinal, 1).insertCheckboxes();
-    sheet.getRange(3, 13, numRowsFinal, 1).insertCheckboxes();
+    });
 
     // 2. Color
     const colors = [
@@ -249,33 +285,17 @@ function submitToSheet(data) {
     });
     sheet.getRange(3, 1, numRowsFinal, 14).setBackgrounds(backgrounds);
 
-    // 3. Re-merge groupings
-    startBlock = 3;
-    for (let i = 0; i < numRowsFinal; i++) {
-      const isLastRow = (i === numRowsFinal - 1);
-      
-      const currentTimestamp = new Date(finalData[i][1]).getTime();
-      const nextTimestamp = isLastRow ? null : new Date(finalData[i+1][1]).getTime();
-      const currentEmail = finalData[i][2];
-      const nextEmail = isLastRow ? null : finalData[i+1][2];
-      
-      const nextRowDiff = !isLastRow && (currentTimestamp !== nextTimestamp || currentEmail !== nextEmail);
-      
-      if (isLastRow || nextRowDiff) {
-        const endBlock = i + 3; 
-        const blockSize = endBlock - startBlock + 1;
-        
-        if (blockSize > 1) {
-          sheet.getRange(startBlock, 10, blockSize, 1).mergeVertically(); // Cash Amount
-          sheet.getRange(startBlock, 11, blockSize, 1).mergeVertically(); // Cash Checkbox
-          sheet.getRange(startBlock, 12, blockSize, 1).mergeVertically(); // Online Amount
-          sheet.getRange(startBlock, 13, blockSize, 1).mergeVertically(); // Online Checkbox
-          sheet.getRange(startBlock, 14, blockSize, 1).mergeVertically(); // Remaining
-        }
-        
-        startBlock = endBlock + 1;
+    // 3. Merge shared submission fields and payment fields. Book, quantity,
+    // and total remain separate for each selected book.
+    groups.forEach(group => {
+      const sheetStart = group.start + 3;
+      const blockSize = group.end - group.start + 1;
+      if (blockSize > 1) {
+        [1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14].forEach(column => {
+          sheet.getRange(sheetStart, column, blockSize, 1).mergeVertically();
+        });
       }
-    }
+    });
 
     // 4. Fix widths
     sheet.setColumnWidth(1, 60);

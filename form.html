@@ -18,8 +18,10 @@
     .book-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
     .book-row select { flex: 2; margin-bottom: 0; }
     .book-row input { flex: 1; margin-bottom: 0; }
+    .book-total { min-width: 76px; text-align: right; color: #2e7d32; font-weight: 600; font-size: 14px; }
     .book-row .remove-book { background: #e53935; color: white; border: none; border-radius: 8px; width: 36px; height: 40px; font-size: 18px; cursor: pointer; flex: 0 0 auto; }
     .add-book-btn { width: auto; padding: 10px 14px; background: #e8f5e9; color: #2e7d32; border: 1px dashed #2e7d32; border-radius: 10px; font-weight: 600; font-size: 14px; cursor: pointer; margin-bottom: 16px; }
+    .books-grand-total { text-align: right; color: #1b5e20; font-weight: 700; margin: 4px 0 16px; }
 
     /* Hidden Laxmi Section */
     #laxmiSection { display: none; }
@@ -59,6 +61,7 @@
     <div id="booksContainer">
       <!-- Dynamic rows will be generated here -->
     </div>
+    <div id="booksGrandTotal" class="books-grand-total">Total: ₹0.00</div>
     <button type="button" class="add-book-btn" id="addBookBtn">+ Add a book</button>
 
     <!-- HIDDEN LAXMI SECTION -->
@@ -152,9 +155,27 @@ function addBookRow() {
       ${getBookOptionsHTML()}
     </select>
     <input type="number" name="bookQty[]" class="book-qty" min="1" value="1" placeholder="Qty" required>
+    <span class="book-total">₹0.00</span>
     <button type="button" class="remove-book">×</button>
   `;
   booksContainer.appendChild(row);
+  updateBookTotals();
+}
+
+function updateBookTotals() {
+  let grandTotal = 0;
+
+  booksContainer.querySelectorAll(".book-row").forEach(row => {
+    const select = row.querySelector(".book-name");
+    const qty = Number(row.querySelector(".book-qty").value) || 0;
+    const price = Number(select.options[select.selectedIndex]?.dataset.price) || 0;
+    const total = price * qty;
+
+    row.querySelector(".book-total").textContent = `₹${total.toFixed(2)}`;
+    grandTotal += total;
+  });
+
+  document.getElementById("booksGrandTotal").textContent = `Total: ₹${grandTotal.toFixed(2)}`;
 }
 
 addBookBtn.addEventListener("click", addBookRow);
@@ -164,8 +185,12 @@ booksContainer.addEventListener("click", e => {
     // Now we allow removing ANY row, including the first one
     e.target.closest(".book-row").remove();
     toggleLaxmiSection();
+    updateBookTotals();
   }
 });
+
+booksContainer.addEventListener("change", updateBookTotals);
+booksContainer.addEventListener("input", updateBookTotals);
 
 addressField.value = localStorage.getItem("savedAddress") || "";
 emailField.value = localStorage.getItem("savedEmail") || "";
@@ -231,6 +256,7 @@ form.addEventListener("submit", e => {
       alert("✅ Submitted successfully!");
       form.reset();
       booksContainer.innerHTML = ""; // Clear all rows
+      updateBookTotals();
       laxmiSection.style.display = "none"; // Hide Laxmi
       
       addressField.value = localStorage.getItem("savedAddress") || "";
