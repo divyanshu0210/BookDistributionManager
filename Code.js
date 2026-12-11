@@ -39,6 +39,19 @@ function normalizeCellValue(value) {
   return String(value === null || value === undefined ? "" : value).trim();
 }
 
+function normalizeSheetDate(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) return value;
+
+  const text = String(value === null || value === undefined ? "" : value).trim();
+  const dateParts = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (dateParts) {
+    return new Date(Number(dateParts[3]), Number(dateParts[2]) - 1, Number(dateParts[1]));
+  }
+
+  const parsed = new Date(text);
+  return isNaN(parsed.getTime()) ? value : parsed;
+}
+
 function submissionKey(row) {
   // B:G identify one form submission. The extra fields prevent two submissions
   // made at the same time by the same devotee from sharing checkbox state.
@@ -224,6 +237,9 @@ function submitToSheet(data) {
   // ===== SORT =====
   const lastRow = startRow + numRows - 1;
   if (lastRow > 2) {
+    const timestampRange = sheet.getRange(3, 2, lastRow - 2, 1);
+    timestampRange.setValues(timestampRange.getValues().map(row => [normalizeSheetDate(row[0])]));
+
     sheet.getRange(3, 1, lastRow - 2, 15).sort([
       { column: 2, ascending: true },  
       { column: 3, ascending: true },

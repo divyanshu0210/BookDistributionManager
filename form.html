@@ -283,17 +283,21 @@ form.addEventListener("submit", e => {
     return;
   }
 
-  // Do not allow an empty order to be submitted.
-  if (books.length === 0) {
-    alert("Please add at least one book before submitting.");
+  // A contact-only submission is valid when both Name and Mobile are present.
+  // Without both contact details, at least one book is required.
+  const hasName = String(data.name || "").trim() !== "";
+  const hasMobile = mobileValue !== "";
+  if (books.length === 0 && !(hasName && hasMobile)) {
+    alert("Please add a book, or provide both Name and Mobile.");
     return;
   }
 
   // Cash and Online are individually optional, but do not allow both to be
-  // left empty by mistake when a book has been selected.
+  // left empty by mistake when a book has been selected. Contact-only entries
+  // do not require a payment amount.
   const cashEntered = String(data.cashAmount || "").trim() !== "";
   const onlineEntered = String(data.onlineAmount || "").trim() !== "";
-  if (!cashEntered && !onlineEntered) {
+  if (books.length > 0 && !cashEntered && !onlineEntered) {
     alert("Please enter a Cash or Online amount before submitting.");
     return;
   }
