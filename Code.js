@@ -40,9 +40,9 @@ function normalizeCellValue(value) {
 }
 
 function submissionKey(row) {
-  // B:F identify one form submission. The extra fields prevent two submissions
+  // B:G identify one form submission. The extra fields prevent two submissions
   // made at the same time by the same devotee from sharing checkbox state.
-  return [1, 2, 3, 4, 5].map(index => normalizeCellValue(row[index])).join("|");
+  return [1, 2, 3, 4, 5, 6].map(index => normalizeCellValue(row[index])).join("|");
 }
 
 function getSubmissionGroups(rows) {
@@ -68,10 +68,10 @@ function submitToSheet(data) {
 
   // 1. Setup Headers (Runs only once)
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(["S.No.", "Timestamp", "DEVOTEE", "Address", "Name", "Mobile", "Book", "Quantity", "TOTAL AMOUNT", "LAXMI RECEIVED", "", "", "", "REMAINING"]);
+    sheet.appendRow(["S.No.", "Timestamp", "DEVOTEE", "Address", "Name", "Mobile", "Remarks", "Book", "Quantity", "TOTAL AMOUNT", "LAXMI RECEIVED", "", "", "", "REMAINING"]);
     
-    sheet.getRange("J1:M1").merge();
-    sheet.getRange("J1").setValue("LAXMI RECEIVED").setHorizontalAlignment("center").setFontWeight("bold").setBackground("#d9ead3");
+    sheet.getRange("K1:N1").merge();
+    sheet.getRange("K1").setValue("LAXMI RECEIVED").setHorizontalAlignment("center").setFontWeight("bold").setBackground("#d9ead3");
     
     sheet.getRange("A1:A2").merge(); 
     sheet.getRange("B1:B2").merge(); 
@@ -82,16 +82,17 @@ function submitToSheet(data) {
     sheet.getRange("G1:G2").merge(); 
     sheet.getRange("H1:H2").merge(); 
     sheet.getRange("I1:I2").merge(); 
-    sheet.getRange("N1:N2").merge(); 
+    sheet.getRange("J1:J2").merge();
+    sheet.getRange("O1:O2").merge();
     
-    sheet.getRange("J2").setValue("CASH").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
-    sheet.getRange("K2").setValue("PAID?").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
-    sheet.getRange("L2").setValue("ONLINE").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
-    sheet.getRange("M2").setValue("PAID?").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
+    sheet.getRange("K2").setValue("CASH").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
+    sheet.getRange("L2").setValue("PAID?").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
+    sheet.getRange("M2").setValue("ONLINE").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
+    sheet.getRange("N2").setValue("PAID?").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
     
-    sheet.getRange("A1:I2").setBackground("#f3f3f3").setFontWeight("bold");
-    sheet.getRange("N1:N2").setBackground("#f3f3f3").setFontWeight("bold").setHorizontalAlignment("center");
-    sheet.getRange("A1:N2").setHorizontalAlignment("center").setVerticalAlignment("middle");
+    sheet.getRange("A1:J2").setBackground("#f3f3f3").setFontWeight("bold");
+    sheet.getRange("O1:O2").setBackground("#f3f3f3").setFontWeight("bold").setHorizontalAlignment("center");
+    sheet.getRange("A1:O2").setHorizontalAlignment("center").setVerticalAlignment("middle");
     sheet.setFrozenRows(2); 
     
     sheet.setColumnWidth(1, 60);
@@ -100,21 +101,22 @@ function submitToSheet(data) {
     sheet.setColumnWidth(4, 200);
     sheet.setColumnWidth(5, 150);
     sheet.setColumnWidth(6, 150);
-    sheet.setColumnWidth(7, 100);
-    sheet.setColumnWidth(8, 80);
-    sheet.setColumnWidth(9, 100);
-    sheet.setColumnWidth(10, 90);
-    sheet.setColumnWidth(11, 60);
-    sheet.setColumnWidth(12, 90);
-    sheet.setColumnWidth(13, 60);
-    sheet.setColumnWidth(14, 100);
+    sheet.setColumnWidth(7, 180);
+    sheet.setColumnWidth(8, 100);
+    sheet.setColumnWidth(9, 80);
+    sheet.setColumnWidth(10, 100);
+    sheet.setColumnWidth(11, 90);
+    sheet.setColumnWidth(12, 60);
+    sheet.setColumnWidth(13, 90);
+    sheet.setColumnWidth(14, 60);
+    sheet.setColumnWidth(15, 100);
   }
 
   const timestamp = new Date();
   const books = (data.books || []).filter(b => b && b.name && Number(b.qty) > 0);
   const numRows = books.length > 0 ? books.length : 1;
 
-  const mainData = sheet.getRange("A:N").getValues();
+  const mainData = sheet.getRange("A:O").getValues();
   let actualLastRow = 1; 
   for (let i = mainData.length - 1; i >= 0; i--) {
     if (mainData[i].some(cell => cell !== "" && cell !== null)) {
@@ -124,16 +126,16 @@ function submitToSheet(data) {
   }
 
   // Save checkbox state before unmerging. Values in the lower rows of a merged
-  // block are blank, so carry the shared B:F identity forward while reading.
+  // block are blank, so carry the shared B:G identity forward while reading.
   const checkboxMemory = {};
 
   if (actualLastRow > 2) {
     const numRowsOld = actualLastRow - 2;
-    const oldData = sheet.getRange(3, 1, numRowsOld, 14).getValues();
-    const previousIdentity = ["", "", "", "", ""];
+    const oldData = sheet.getRange(3, 1, numRowsOld, 15).getValues();
+    const previousIdentity = ["", "", "", "", "", ""];
 
     oldData.forEach(row => {
-      for (let i = 1; i <= 5; i++) {
+      for (let i = 1; i <= 6; i++) {
         if (normalizeCellValue(row[i]) !== "") previousIdentity[i - 1] = row[i];
         else row[i] = previousIdentity[i - 1];
       }
@@ -141,8 +143,8 @@ function submitToSheet(data) {
       const key = submissionKey(row);
       if (key && !Object.prototype.hasOwnProperty.call(checkboxMemory, key)) {
         checkboxMemory[key] = {
-          cashChecked: row[10] === true,
-          onlineChecked: row[12] === true
+          cashChecked: row[11] === true,
+          onlineChecked: row[13] === true
         };
       }
     });
@@ -151,10 +153,10 @@ function submitToSheet(data) {
     // It must not be used to decide how many data rows exist.
     const physicalLastRow = sheet.getLastRow();
     if (physicalLastRow > 2) {
-      sheet.getRange(3, 1, physicalLastRow - 2, 14).breakApart();
+      sheet.getRange(3, 1, physicalLastRow - 2, 15).breakApart();
     }
     // Restore shared identity values into every row after unmerging.
-    sheet.getRange(3, 2, numRowsOld, 5).setValues(oldData.map(row => row.slice(1, 6)));
+    sheet.getRange(3, 2, numRowsOld, 6).setValues(oldData.map(row => row.slice(1, 7)));
   }
 
   const startRow = actualLastRow + 1;
@@ -183,6 +185,7 @@ function submitToSheet(data) {
       data.address,
       data.name,
       data.mobile,
+      data.remarks,
       b.name,
       b.qty,
       "", // Total
@@ -193,26 +196,26 @@ function submitToSheet(data) {
       ""  // Remaining
     ]);
 
-    totalFormulas.push([`=IFERROR(VLOOKUP(G${currentRow}, 'Purchase History'!$D$3:$E, 2, FALSE) * H${currentRow}, 0)`]);
+    totalFormulas.push([`=IFERROR(VLOOKUP(H${currentRow}, 'Purchase History'!$D$3:$E, 2, FALSE) * I${currentRow}, 0)`]);
     
     if (i === 0) {
       const endRow = startRow + numRows - 1;
-      remainingFormulas.push([`=SUM(I${startRow}:I${endRow}) - (IF(K${startRow}, J${startRow}, 0) + IF(M${startRow}, L${startRow}, 0))`]);
+      remainingFormulas.push([`=SUM(J${startRow}:J${endRow}) - (IF(L${startRow}, K${startRow}, 0) + IF(N${startRow}, M${startRow}, 0))`]);
     } else {
       remainingFormulas.push([``]);
     }
   }
 
-  sheet.getRange(startRow, 1, numRows, 14).setValues(values);
-  sheet.getRange(startRow, 9, numRows, 1).setFormulas(totalFormulas);
-  sheet.getRange(startRow, 14, numRows, 1).setFormulas(remainingFormulas);
+  sheet.getRange(startRow, 1, numRows, 15).setValues(values);
+  sheet.getRange(startRow, 10, numRows, 1).setFormulas(totalFormulas);
+  sheet.getRange(startRow, 15, numRows, 1).setFormulas(remainingFormulas);
 
-  const fullBlock = sheet.getRange(startRow, 1, numRows, 14);
+  const fullBlock = sheet.getRange(startRow, 1, numRows, 15);
   fullBlock.setHorizontalAlignment("center").setVerticalAlignment("middle");
   
     const formats = [];
   for (let i = 0; i < numRows; i++) {
-    formats.push(["@", "dd/MM/yyyy", "@", "@", "@", "@", "@", "#,##0", "#,##0.00", "#,##0.00", "General", "#,##0.00", "General", "#,##0.00"]);
+    formats.push(["@", "dd/MM/yyyy", "@", "@", "@", "@", "@", "@", "#,##0", "#,##0.00", "#,##0.00", "General", "#,##0.00", "General", "#,##0.00"]);
   }
   fullBlock.setNumberFormats(formats);
 
@@ -221,12 +224,13 @@ function submitToSheet(data) {
   // ===== SORT =====
   const lastRow = startRow + numRows - 1;
   if (lastRow > 2) {
-    sheet.getRange(3, 1, lastRow - 2, 14).sort([
+    sheet.getRange(3, 1, lastRow - 2, 15).sort([
       { column: 2, ascending: true },  
       { column: 3, ascending: true },
       { column: 4, ascending: true },
       { column: 5, ascending: true },
-      { column: 6, ascending: true }
+      { column: 6, ascending: true },
+      { column: 7, ascending: true }
     ]);
   }
 
@@ -234,7 +238,7 @@ function submitToSheet(data) {
   const finalLastRow = startRow + numRows - 1;
   if (finalLastRow > 2) {
     const numRowsFinal = finalLastRow - 2;
-    const finalData = sheet.getRange(3, 1, numRowsFinal, 14).getValues();
+    const finalData = sheet.getRange(3, 1, numRowsFinal, 15).getValues();
     
     const groups = getSubmissionGroups(finalData);
 
@@ -251,8 +255,8 @@ function submitToSheet(data) {
     const checkboxRule = SpreadsheetApp.newDataValidation()
       .requireCheckbox()
       .build();
-    sheet.getRange(3, 11, numRowsFinal, 1).setDataValidation(checkboxRule);
-    sheet.getRange(3, 13, numRowsFinal, 1).setDataValidation(checkboxRule);
+    sheet.getRange(3, 12, numRowsFinal, 1).setDataValidation(checkboxRule);
+    sheet.getRange(3, 14, numRowsFinal, 1).setDataValidation(checkboxRule);
 
     groups.forEach(group => {
       const sheetStart = group.start + 3;
@@ -262,12 +266,12 @@ function submitToSheet(data) {
         onlineChecked: false
       };
 
-      sheet.getRange(sheetStart, 11).setValue(savedState.cashChecked);
-      sheet.getRange(sheetStart, 13).setValue(savedState.onlineChecked);
+      sheet.getRange(sheetStart, 12).setValue(savedState.cashChecked);
+      sheet.getRange(sheetStart, 14).setValue(savedState.onlineChecked);
 
       if (blockSize > 1) {
-        sheet.getRange(sheetStart + 1, 11, blockSize - 1, 1).setValue(false);
-        sheet.getRange(sheetStart + 1, 13, blockSize - 1, 1).setValue(false);
+        sheet.getRange(sheetStart + 1, 12, blockSize - 1, 1).setValue(false);
+        sheet.getRange(sheetStart + 1, 14, blockSize - 1, 1).setValue(false);
       }
     });
 
@@ -283,9 +287,9 @@ function submitToSheet(data) {
         hash = emailStr.charCodeAt(i) + ((hash << 5) - hash);
       }
       const color = colors[Math.abs(hash) % colors.length];
-      return new Array(14).fill(color);
+      return new Array(15).fill(color);
     });
-    sheet.getRange(3, 1, numRowsFinal, 14).setBackgrounds(backgrounds);
+    sheet.getRange(3, 1, numRowsFinal, 15).setBackgrounds(backgrounds);
 
     // 3. Merge shared submission fields and payment fields. Book, quantity,
     // and total remain separate for each selected book.
@@ -293,7 +297,7 @@ function submitToSheet(data) {
       const sheetStart = group.start + 3;
       const blockSize = group.end - group.start + 1;
       if (blockSize > 1) {
-        [1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14].forEach(column => {
+        [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15].forEach(column => {
           sheet.getRange(sheetStart, column, blockSize, 1).mergeVertically();
         });
       }
@@ -306,29 +310,30 @@ function submitToSheet(data) {
     sheet.setColumnWidth(4, 200);
     sheet.setColumnWidth(5, 150);
     sheet.setColumnWidth(6, 150);
-    sheet.setColumnWidth(7, 100);
-    sheet.setColumnWidth(8, 80);
-    sheet.setColumnWidth(9, 100);
-    sheet.setColumnWidth(10, 90);
-    sheet.setColumnWidth(11, 60);
-    sheet.setColumnWidth(12, 90);
-    sheet.setColumnWidth(13, 60);
-    sheet.setColumnWidth(14, 100);
+    sheet.setColumnWidth(7, 180);
+    sheet.setColumnWidth(8, 100);
+    sheet.setColumnWidth(9, 80);
+    sheet.setColumnWidth(10, 100);
+    sheet.setColumnWidth(11, 90);
+    sheet.setColumnWidth(12, 60);
+    sheet.setColumnWidth(13, 90);
+    sheet.setColumnWidth(14, 60);
+    sheet.setColumnWidth(15, 100);
   }
 
   // Conditional Formatting for Remaining
   const cfRules = sheet.getConditionalFormatRules();
   const newRules = cfRules.filter(rule => {
     const ranges = rule.getRanges();
-    return ranges.length === 0 || ranges[0].getColumn() !== 14; 
+    return ranges.length === 0 || ranges[0].getColumn() !== 15;
   });
   
   const ruleNegative = SpreadsheetApp.newConditionalFormatRule()
-    .whenNumberLessThan(0).setBackground("#c6efce").setFontColor("#006100").setRanges([sheet.getRange("N3:N")]).build();
+    .whenNumberLessThan(0).setBackground("#c6efce").setFontColor("#006100").setRanges([sheet.getRange("O3:O")]).build();
   const rulePositive = SpreadsheetApp.newConditionalFormatRule()
-    .whenNumberGreaterThan(0).setBackground("#ffc7ce").setFontColor("#9c0006").setRanges([sheet.getRange("N3:N")]).build();
+    .whenNumberGreaterThan(0).setBackground("#ffc7ce").setFontColor("#9c0006").setRanges([sheet.getRange("O3:O")]).build();
   const ruleZero = SpreadsheetApp.newConditionalFormatRule()
-    .whenNumberEqualTo(0).setBackground("#ffffff").setFontColor("#000000").setRanges([sheet.getRange("N3:N")]).build();
+    .whenNumberEqualTo(0).setBackground("#ffffff").setFontColor("#000000").setRanges([sheet.getRange("O3:O")]).build();
 
   newRules.push(ruleNegative, rulePositive, ruleZero);
   sheet.setConditionalFormatRules(newRules);
@@ -337,9 +342,17 @@ function submitToSheet(data) {
 }
 
 function saveContact(data) {
-  const phoneNumbers = data.mobile.split(",").map(n => n.trim()).filter(n => n !== "").map(n => ({ value: n }));
+  const mobile = String(data.mobile || "").trim();
+  if (mobile === "") return;
+
+  const phoneNumbers = mobile.split(",")
+    .map(n => n.trim())
+    .filter(n => n !== "")
+    .map(n => ({ value: n }));
+  if (phoneNumbers.length === 0) return;
+
   const resource = {
-    names: [{ givenName: data.name, familyName: "vbp" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "ddMMyy") }],
+    names: [{ givenName: data.name || "Book Distribution Contact", familyName: "vbp" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "ddMMyy") }],
     phoneNumbers: phoneNumbers
   };
   People.People.createContact(resource);

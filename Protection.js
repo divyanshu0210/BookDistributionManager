@@ -57,7 +57,7 @@ function protectFormulaCells() {
 }
 
 /**
- * Protect the Responses sheet while leaving K and M available for payment
+ * Protect the Responses sheet while leaving L and N available for payment
  * checkbox edits.
  */
 function protectResponsesExceptCheckboxes() {
@@ -75,7 +75,7 @@ function protectResponsesExceptCheckboxes() {
     }
   });
 
-  ["A:J", "L:L", "N:N"].forEach(columnRange => {
+  ["A:K", "M:M", "O:O"].forEach(columnRange => {
     const protection = sheet.getRange(columnRange).protect();
     protection.setDescription(responseProtectionPrefix + columnRange);
     protection.setWarningOnly(false);
@@ -83,5 +83,5 @@ function protectResponsesExceptCheckboxes() {
     if (protection.canDomainEdit()) protection.setDomainEdit(false);
   });
 
-  return "Protected Responses columns A:J, L, and N. Columns K and M remain editable.";
+  return "Protected Responses columns A:K, M, and O. Columns L and N remain editable.";
 }

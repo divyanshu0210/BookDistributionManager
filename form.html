@@ -15,6 +15,9 @@
     .mobile-row { display: flex; gap: 10px; align-items: center; }
     .mobile-row input { flex: 1; margin-bottom: 0; }
     .call-toggle { display: flex; align-items: center; gap: 5px; font-size: 14px; white-space: nowrap; margin-bottom: 16px; }
+    .remark-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+    .remark-option { border: 1px solid #81c784; background: #f1f8e9; color: #2e7d32; border-radius: 14px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+    .remark-option.selected { background: #43a047; color: white; }
     
     .book-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
     .book-row select { flex: 2; margin-bottom: 0; }
@@ -55,13 +58,23 @@
     <input type="text" name="address" id="address" required>
 
     <label>Name</label>
-    <input type="text" name="name" required>
+    <input type="text" name="name">
 
     <label>Mobile Number</label>
     <div class="mobile-row">
-      <input type="text" name="mobile" id="mobile" placeholder="9876543210 or 9876543210,9123456789" required>
+      <input type="text" name="mobile" id="mobile" placeholder="9876543210 or 9876543210,9123456789">
       <label class="call-toggle" style="margin-bottom:0;"> <input type="checkbox" id="callToggle"> 📞 </label>
     </div>
+
+    <label for="remarks">Remarks</label>
+    <div class="remark-options" id="remarkOptions">
+      <button type="button" class="remark-option" data-remark="Student">Student</button>
+      <button type="button" class="remark-option" data-remark="Job">Job</button>
+      <button type="button" class="remark-option" data-remark="Important">Important</button>
+      <button type="button" class="remark-option" data-remark="Mataji">Mataji</button>
+      <button type="button" class="remark-option" data-remark="Elder Prabhuji">Elder Prabhuji</button>
+    </div>
+    <input type="text" name="remarks" id="remarks" placeholder="Select an option or enter remarks" required>
 
     <h3>Books</h3>
     <div id="booksContainer">
@@ -104,6 +117,25 @@ const booksContainer = document.getElementById("booksContainer");
 const addBookBtn = document.getElementById("addBookBtn");
 const submitBtn = document.getElementById("submitBtn");
 const laxmiSection = document.getElementById("laxmiSection");
+const remarksField = document.getElementById("remarks");
+const remarkButtons = Array.from(document.querySelectorAll(".remark-option"));
+
+function syncRemarkOptions() {
+  const optionNames = remarkButtons.map(button => button.dataset.remark);
+  const existingRemarks = remarksField.value.split(",").map(value => value.trim()).filter(Boolean);
+  const customRemarks = existingRemarks.filter(value => !optionNames.includes(value));
+  const selectedRemarks = remarkButtons
+    .filter(button => button.classList.contains("selected"))
+    .map(button => button.dataset.remark);
+  remarksField.value = [...customRemarks, ...selectedRemarks].join(", ");
+}
+
+remarkButtons.forEach(button => {
+  button.addEventListener("click", () => {
+    button.classList.toggle("selected");
+    syncRemarkOptions();
+  });
+});
 
 window.onload = function() {
   google.script.run
@@ -213,9 +245,15 @@ form.addEventListener("submit", e => {
   const formData = new FormData(form);
   const data = Object.fromEntries(formData.entries());
 
-  const numbers = data.mobile.split(",").map(n => n.trim()).filter(Boolean);
-  if (numbers.length === 0 || !numbers.every(n => /^\d{10}$/.test(n))) {
+  const mobileValue = String(data.mobile || "").trim();
+  const numbers = mobileValue.split(",").map(n => n.trim()).filter(Boolean);
+  if (mobileValue !== "" && !numbers.every(n => /^\d{10}$/.test(n))) {
     alert("❌ Enter one or more valid 10-digit mobile numbers separated by commas.");
+    return;
+  }
+
+  if (!String(data.remarks || "").trim()) {
+    alert("Please enter or select a remark before submitting.");
     return;
   }
 
@@ -277,6 +315,7 @@ form.addEventListener("submit", e => {
       form.reset();
       booksContainer.innerHTML = ""; // Clear all rows
       updateBookTotals();
+      remarkButtons.forEach(button => button.classList.remove("selected"));
       laxmiSection.style.display = "none"; // Hide Laxmi
       
       addressField.value = localStorage.getItem("savedAddress") || "";
@@ -289,7 +328,7 @@ form.addEventListener("submit", e => {
     })
     .submitToSheet(data);
 
-  if (localStorage.getItem("callToggle") === "true") {
+  if (localStorage.getItem("callToggle") === "true" && String(data.mobile || "").trim() !== "") {
     window.location.href = `tel:${data.mobile}`;
   }
 });
