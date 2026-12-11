@@ -74,6 +74,160 @@ function getSubmissionGroups(rows) {
 }
 
 function submitToSheet(data) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+
+  let result;
+  try {
+    result = submitToSheetLocked(data);
+  } finally {
+    lock.releaseLock();
+  }
+
+  // Contact creation is a separate network operation and should not hold up
+  // other sheet submissions. A contact failure must not undo a saved entry.
+  try {
+    saveContact(data);
+  } catch (error) {
+    console.error("Contact creation failed: " + error.message);
+  }
+
+  return result;
+}
+
+function ensureResponsesHeaders(sheet) {
+  if (sheet.getLastRow() !== 0) return;
+
+  sheet.appendRow(["S.No.", "Timestamp", "DEVOTEE", "Address", "Name", "Mobile", "Remarks", "Book", "Quantity", "TOTAL AMOUNT", "LAXMI RECEIVED", "", "", "", "REMAINING"]);
+  sheet.getRange("K1:N1").merge();
+  sheet.getRange("K1").setValue("LAXMI RECEIVED").setHorizontalAlignment("center").setFontWeight("bold").setBackground("#d9ead3");
+
+  ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "O"].forEach(column => {
+    sheet.getRange(column + "1:" + column + "2").merge();
+  });
+
+  sheet.getRange("K2").setValue("CASH");
+  sheet.getRange("L2").setValue("PAID?");
+  sheet.getRange("M2").setValue("ONLINE");
+  sheet.getRange("N2").setValue("PAID?");
+  sheet.getRange("K2:N2").setFontWeight("bold").setHorizontalAlignment("center").setBackground("#d9ead3");
+  sheet.getRange("A1:J2").setBackground("#f3f3f3").setFontWeight("bold");
+  sheet.getRange("O1:O2").setBackground("#f3f3f3").setFontWeight("bold").setHorizontalAlignment("center");
+  sheet.getRange("A1:O2").setHorizontalAlignment("center").setVerticalAlignment("middle");
+  sheet.setFrozenRows(2);
+
+  [60, 100, 220, 200, 150, 150, 180, 100, 80, 100, 90, 60, 90, 60, 100]
+    .forEach((width, index) => sheet.setColumnWidth(index + 1, width));
+}
+
+function submitToSheetLocked(data) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName("Responses");
+  if (!sheet) sheet = ss.insertSheet("Responses");
+  ensureResponsesHeaders(sheet);
+
+  // Read only the current used row count, never entire A:O columns.
+  const usedRowCount = Math.max(sheet.getLastRow(), 2);
+  const existingData = sheet.getRange(1, 1, usedRowCount, 15).getValues();
+  let actualLastRow = 1;
+  for (let i = existingData.length - 1; i >= 0; i--) {
+    if (existingData[i].some(cell => cell !== "" && cell !== null)) {
+      actualLastRow = i + 1;
+      break;
+    }
+  }
+
+  let previousSerial = 0;
+  for (let i = 2; i < actualLastRow; i++) {
+    const serial = Number(existingData[i][0]);
+    if (Number.isFinite(serial)) previousSerial = Math.max(previousSerial, serial);
+  }
+
+  const timestamp = new Date();
+  const books = (data.books || []).filter(book => book && book.name && Number(book.qty) > 0);
+  const rowCount = books.length > 0 ? books.length : 1;
+  const startRow = actualLastRow + 1;
+  const values = [];
+  const totalFormulas = [];
+  const remainingFormulas = [];
+
+  for (let i = 0; i < rowCount; i++) {
+    const rowNumber = startRow + i;
+    const book = books[i] || { name: "", qty: 0 };
+    const cash = i === 0 ? (data.cashAmount || 0) : "";
+    const online = i === 0 ? (data.onlineAmount || 0) : "";
+
+    values.push([
+      previousSerial + 1,
+      timestamp,
+      data.email,
+      data.address,
+      data.name,
+      data.mobile,
+      data.remarks,
+      book.name,
+      book.qty,
+      "",
+      cash,
+      false,
+      online,
+      false,
+      ""
+    ]);
+
+    totalFormulas.push([`=IFERROR(VLOOKUP(H${rowNumber}, 'Purchase History'!$D$3:$E, 2, FALSE) * I${rowNumber}, 0)`]);
+    remainingFormulas.push(i === 0
+      ? [`=SUM(J${startRow}:J${startRow + rowCount - 1}) - (IF(L${startRow}, K${startRow}, 0) + IF(N${startRow}, M${startRow}, 0))`]
+      : [""]);
+  }
+
+  const newBlock = sheet.getRange(startRow, 1, rowCount, 15);
+  newBlock.setValues(values);
+  sheet.getRange(startRow, 10, rowCount, 1).setFormulas(totalFormulas);
+  sheet.getRange(startRow, 15, rowCount, 1).setFormulas(remainingFormulas);
+  newBlock.setHorizontalAlignment("center").setVerticalAlignment("middle");
+  newBlock.setNumberFormats(Array.from({ length: rowCount }, () => [
+    "@", "dd/MM/yyyy", "@", "@", "@", "@", "@", "@", "#,##0", "#,##0.00",
+    "#,##0.00", "General", "#,##0.00", "General", "#,##0.00"
+  ]));
+
+  const checkboxRule = SpreadsheetApp.newDataValidation().requireCheckbox().build();
+  sheet.getRange(startRow, 12, rowCount, 1).setDataValidation(checkboxRule);
+  sheet.getRange(startRow, 14, rowCount, 1).setDataValidation(checkboxRule);
+  sheet.getRange(startRow, 12, rowCount, 1).setValues(Array.from({ length: rowCount }, () => [false]));
+  sheet.getRange(startRow, 14, rowCount, 1).setValues(Array.from({ length: rowCount }, () => [false]));
+
+  const email = String(data.email || "");
+  let hash = 0;
+  for (let i = 0; i < email.length; i++) hash = email.charCodeAt(i) + ((hash << 5) - hash);
+  const color = ["#E3F2FD", "#E8F5E9", "#FFF3E0", "#F3E5F5", "#E0F7FA", "#FCE4EC"][Math.abs(hash) % 6];
+  newBlock.setBackground(color);
+
+  if (rowCount > 1) {
+    [1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15].forEach(column => {
+      sheet.getRange(startRow, column, rowCount, 1).mergeVertically();
+    });
+  }
+
+  ensureRemainingConditionalFormatting(sheet);
+  return "OK";
+}
+
+function ensureRemainingConditionalFormatting(sheet) {
+  const rules = sheet.getConditionalFormatRules();
+  const hasRemainingRules = rules.some(rule => rule.getRanges().some(range => range.getColumn() === 15));
+  if (hasRemainingRules) return;
+
+  rules.push(
+    SpreadsheetApp.newConditionalFormatRule().whenNumberLessThan(0).setBackground("#c6efce").setFontColor("#006100").setRanges([sheet.getRange("O3:O")]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThan(0).setBackground("#ffc7ce").setFontColor("#9c0006").setRanges([sheet.getRange("O3:O")]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenNumberEqualTo(0).setBackground("#ffffff").setFontColor("#000000").setRanges([sheet.getRange("O3:O")]).build()
+  );
+  sheet.setConditionalFormatRules(rules);
+}
+
+/* legacy submission implementation removed */
+/*
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName("Responses");
   
@@ -355,7 +509,7 @@ function submitToSheet(data) {
   sheet.setConditionalFormatRules(newRules);
 
   return "OK";
-}
+}*/
 
 function saveContact(data) {
   const mobile = String(data.mobile || "").trim();
